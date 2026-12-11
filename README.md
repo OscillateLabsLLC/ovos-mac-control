@@ -133,7 +133,9 @@ Settings…** in the menubar. The login defaults to `ovos` / `ovos`.
 It only listens on `127.0.0.1`, so nothing else on your network can reach it.
 Skill settings hold secrets like API tokens. After starting it, `install`
 checks the address it is actually listening on, and stops it with an error if
-that's anything else. Set `OVOS_SETTINGS_PORT` to use a port other than 8000.
+that's anything else. To use a port other than 8000, set `OVOS_SETTINGS_PORT`
+when you run `install`. The port is saved in the LaunchAgent, so `open` and the
+menubar find it without the variable, and a later `install` keeps it.
 
 ## Menubar switch (SwiftBar)
 
