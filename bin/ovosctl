@@ -61,7 +61,7 @@ wanted_gui_services() {
 # only listens on 127.0.0.1: skill settings hold secrets such as API tokens.
 readonly SETTINGS_SERVICE=ovos-settings
 readonly SETTINGS_VENV="${OVOS_SETTINGS_VENV:-$HOME/.venvs/ovos-config}"
-readonly SETTINGS_PORT="${OVOS_SETTINGS_PORT:-8000}"
+readonly SETTINGS_DEFAULT_PORT=8000
 # 1.1.0 is the first release that honours CONFIG_HOST; older ones listen on
 # every interface whatever it says.
 readonly SETTINGS_PACKAGE="${OVOS_SETTINGS_PACKAGE:-ovos-skill-config-tool>=1.1.0}"
@@ -453,7 +453,7 @@ gui_extra_env() {
   print "      <key>CONFIG_HOST</key>"
   print "      <string>127.0.0.1</string>"
   print "      <key>CONFIG_PORT</key>"
-  print "      <string>$SETTINGS_PORT</string>"
+  print "      <string>$(settings_port_to_install)</string>"
 }
 
 # One argument per line; the first is the executable.
@@ -641,11 +641,26 @@ cmd_gui() {
 
 settings_installed() { [[ -f ${_OVOS_LAUNCHD_PLIST_BY_SERVICE[$SETTINGS_SERVICE]} ]] }
 
+# The plist is the source of truth once installed: the menubar and new shells
+# run ovosctl without the OVOS_SETTINGS_PORT that was set at install.
+settings_installed_port() {
+  # PlistBuddy reports a missing file on stdout, not stderr.
+  settings_installed || return 1
+  /usr/libexec/PlistBuddy -c 'Print :EnvironmentVariables:CONFIG_PORT' \
+    "${_OVOS_LAUNCHD_PLIST_BY_SERVICE[$SETTINGS_SERVICE]}" 2>/dev/null
+}
+
+# A reinstall without OVOS_SETTINGS_PORT keeps the port already chosen.
+settings_port_to_install() {
+  print "${OVOS_SETTINGS_PORT:-$(settings_installed_port || print $SETTINGS_DEFAULT_PORT)}"
+}
+
 # The listening address, e.g. 127.0.0.1:8000 or *:8000, once the tool is up.
 settings_listen_address() {
-  local attempt
+  local attempt port
+  port=$(settings_installed_port) || die "no CONFIG_PORT in the Skill Settings plist"
   for attempt in {1..20}; do
-    lsof -nP -a -p "$(service_pid "$SETTINGS_SERVICE")" -iTCP:"$SETTINGS_PORT" -sTCP:LISTEN -Fn 2>/dev/null \
+    lsof -nP -a -p "$(service_pid "$SETTINGS_SERVICE")" -iTCP:"$port" -sTCP:LISTEN -Fn 2>/dev/null \
       | awk '/^n/ { print substr($0, 2); exit }' | grep . && return 0
     sleep 0.5
   done
@@ -679,6 +694,12 @@ settings_uninstall() {
   print "removed $SETTINGS_SERVICE (its venv, $SETTINGS_VENV, is kept)"
 }
 
+settings_open() {
+  local port
+  port=$(settings_installed_port) || die "no CONFIG_PORT in the Skill Settings plist; rerun 'ovosctl settings install'"
+  open "http://127.0.0.1:$port"
+}
+
 cmd_settings() {
   local action=${1:-status}
   [[ $action == install ]] || settings_installed || die "Skill Settings is not installed (run 'ovosctl settings install')"
@@ -686,7 +707,7 @@ cmd_settings() {
     install)            settings_install ;;
     uninstall)          settings_uninstall ;;
     start|stop|restart) "cmd_$action" "$SETTINGS_SERVICE" ;;
-    open)               open "http://127.0.0.1:$SETTINGS_PORT" ;;
+    open)               settings_open ;;
     status)             print_service_status "$SETTINGS_SERVICE" ;;
     *) die "usage: ovosctl settings [status|install|uninstall|start|stop|restart|open]" ;;
   esac
